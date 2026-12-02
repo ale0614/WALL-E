@@ -1,0 +1,64 @@
+function [ok, message, movements] = run_wall_e(latitude, longitude, radius, video_file)
+
+if nargin < 4
+    video_file = '';
+end
+
+%Assume the circle fails until it is drawn
+ok = false;
+movements = [];
+%Define the fixed sphere and robot parameters
+center = [0 0.55 0.35];
+base_position = [0 0 0];  
+rad_sphere = 0.15;               
+N = 120;                   
+
+%Basic check for to obtain correct inputs from the user
+if ~isscalar(latitude) || ~isscalar(longitude) || ~isscalar(radius) || any(isnan([latitude longitude radius]))
+    message = 'Latitude, longitude and radius need to be single numbers.';
+    return;
+end
+if radius <= 0 || radius >= rad_sphere
+    message = sprintf('The radius must be between 0 and %.3f m (the sphere radius).', rad_sphere);
+    return;
+end
+
+%Convert latitude and longitude into the direction from the sphere center
+%to the circle center (unit vector m)
+m = [cosd(latitude)*cosd(longitude), cosd(latitude)*sind(longitude), sind(latitude)];
+
+%Calculate the distance from the sphere center to the plane of the circle
+%(R^2 = h^2 + r^2 for a circle drawn on the sphere)
+h = sqrt(rad_sphere^2 - radius^2);
+
+try
+    %Build the robot
+    wall_e = build(base_position);
+
+    %Generate the trajectory
+    [transformations, pts] = make_circle(center, rad_sphere, m, h, N);
+
+    %Find best starting configuration and calculate the inverse kinematics
+    init_joints = start_config(wall_e, transformations);
+    movements   = Inverse_Kinematics(wall_e, init_joints, transformations);
+
+catch ME
+    %If the robot cannot reach the circle, return the error message
+    %instead of crashing, so the GUI can show it to the user
+    movements = [];
+    message = sprintf('The robot could not draw this circle because %s', ME.message);
+    fprintf('%s\n', message);
+    return;
+end
+
+%Calls to obtain results and animate the robot
+results(wall_e, movements, transformations, center, rad_sphere);
+animate_wall_e(wall_e, movements, center, rad_sphere, pts, video_file);
+
+%Return the message showing that the circle was drawn
+ok = true;
+message = sprintf('Yei the circle was drawn with a latitude = %.2f deg, longitude = %.2f deg, radius = %.3f m', latitude, longitude, radius);
+fprintf('%s\n', message);
+
+end
+
